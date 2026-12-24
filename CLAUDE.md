@@ -16,7 +16,9 @@ Chrome/Edge MV3 extension. Code in `extension/`, no build step.
   component for further changes on the same day. README changes need no bump.
 - Tags pad each component to two digits: `2026.11.23.1` -> `v2026.11.23.01`.
 - Build the ZIP with `python tools/build-release.py`.
-- Publish a release only when asked.
+- Merging `releases/<version>.md` into main publishes that release
+  (`.github/workflows/release.yml`). First line `# <version> — <title>`, then the
+  notes. Add that file only when asked to release.
 
 ## UI decisions
 - Activity log: one line per run, grey for success, red only for failures
