@@ -229,6 +229,17 @@ independent of the sort order — otherwise clicking a header would silently cha
 what a filter you had already set means. They work without a search term as well,
 which answers a different question: what did I find that week.
 
+**Pages or Visits.** Everything above lists one row per page, and a page has only
+two dates. "Was I there on the 17th?" falls through that: if you were there before
+and after as well, the 17th is neither the first visit nor the last. The switch in
+front of the date fields turns the list into one row per **visit** instead, newest
+first, with date and time — and the date fields then apply to the visit itself.
+The search term means the same in both, quotes included, and a date without a term
+lists everything opened that day. At most 300 rows are shown, next to the full
+count. Two things the browser's own history has and this does not: visits since
+the last backup, and anything the browser had already dropped before the
+extension was installed.
+
 Browsers keep counting visits after discarding the underlying timestamps, so that
 total can exceed the number of timestamps anyone still has. When that happens the
 expanded row says so rather than quietly showing fewer.
@@ -378,7 +389,7 @@ it was supposed to read.
 | `popup.*` | Status, quick search, back up now |
 | `tools/build-release.py` | Builds the release archive from `extension/` |
 | `test/selftest.html` | Asserts the parts that break silently |
-| `test/bench.html` | Times the statistics scan against 100,000 visits |
+| `test/bench.html` | Times the statistics and the visit search against 100,000 visits |
 | `test/preview.html` | Renders the options page outside an extension, for layout work |
 
 Permissions: `bookmarks`, `history`, `storage`, `alarms`, `unlimitedStorage`,

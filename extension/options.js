@@ -6,7 +6,7 @@ import {
 } from "./lib/run.js";
 import { getLog, readBookmarks, KINDS } from "./lib/log.js";
 import {
-  searchPages, countPages, countVisits, visitsForUrl, collectStats, bucketRange,
+  searchPages, searchVisits, countPages, countVisits, visitsForUrl, collectStats, bucketRange,
   mergePages, mergeVisits
 } from "./lib/db.js";
 import { dayNumber, hostOf } from "./lib/collect.js";
@@ -29,7 +29,8 @@ const el = {
   btnBackup: $("btnBackup"), backupMsg: $("backupMsg"),
   search: $("search"), searchInfo: $("searchInfo"), table: $("table"), hits: $("hits"),
   dateFrom: $("dateFrom"), dateTo: $("dateTo"), btnClearDates: $("btnClearDates"),
-  dateField: $("dateField"),
+  dateField: $("dateField"), searchMode: $("searchMode"),
+  visitTable: $("visitTable"), visitHits: $("visitHits"),
   btnImport: $("btnImport"), importMsg: $("importMsg"), statusLine: $("statusLine"),
   btnBackfill: $("btnBackfill"), backfillMsg: $("backfillMsg"),
   logBox: $("logBox"), logCount: $("logCount"), logRows: $("logRows"),
@@ -311,6 +312,23 @@ let sortBy = "first";
 let newestFirst = false;
 // True only for the query the context menu opened this page with.
 let fromMenu = false;
+// "pages" is one row per page, "visits" one row per visit.
+let searchMode = "pages";
+// Counts searches, so that a slow one finishing late cannot draw over a newer one.
+let searchRun = 0;
+
+for (const btn of el.searchMode.querySelectorAll("button")) {
+  btn.addEventListener("click", () => {
+    searchMode = btn.dataset.mode;
+    mark(el.searchMode, "mode", searchMode);
+    for (const b of el.searchMode.querySelectorAll("button")) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    }
+    // Which of a page's two dates is meant is no question when the row is a visit.
+    el.dateField.hidden = searchMode === "visits";
+    doSearch();
+  });
+}
 
 el.search.addEventListener("input", () => {
   clearTimeout(searchTimer);
@@ -363,17 +381,28 @@ const dayStart = v => (v ? new Date(`${v}T00:00:00`).getTime() : null);
 const dayEnd = v => (v ? new Date(`${v}T23:59:59.999`).getTime() : null);
 
 async function doSearch() {
+  const current = ++searchRun;
   const q = el.search.value.trim();
   const from = dayStart(el.dateFrom.value);
   const to = dayEnd(el.dateTo.value);
   el.btnClearDates.hidden = !el.dateFrom.value && !el.dateTo.value;
 
+  // Only the table that belongs to the mode is ever on screen.
+  if (searchMode === "visits") {
+    el.table.hidden = true;
+    el.hits.replaceChildren();
+  } else {
+    el.visitTable.hidden = true;
+    el.visitHits.replaceChildren();
+  }
+
   // A date range is a search in its own right: it answers "what did I find that
   // week", which needs no search term at all.
-  if (!q && from === null && to === null) {
+  if (searchMode === "pages" && !q && from === null && to === null) {
     el.table.hidden = true;
     el.hits.replaceChildren();
     const count = await countPages();
+    if (current !== searchRun) return;
     el.searchInfo.textContent = count
       ? `${n(count)} pages searchable. Quotes match the whole URL – "facebook.com" ` +
         "finds that one page instead of everything below it."
@@ -382,14 +411,28 @@ async function doSearch() {
   }
 
   if (from !== null && to !== null && from > to) {
-    el.table.hidden = true;
+    el.table.hidden = el.visitTable.hidden = true;
     el.hits.replaceChildren();
+    el.visitHits.replaceChildren();
     el.searchInfo.textContent = "That range ends before it starts.";
+    return;
+  }
+
+  if (searchMode === "visits") {
+    const { hits, total } = await searchVisits(q, 300, { from, to });
+    if (current !== searchRun) return;
+    el.searchInfo.textContent = total
+      ? `${n(total)} ${total === 1 ? "visit" : "visits"}` +
+        (total > hits.length ? `, showing the latest ${hits.length}` : "")
+      : "No visits found. Anything since the last backup is not in here yet.";
+    el.visitTable.hidden = hits.length === 0;
+    el.visitHits.replaceChildren(...hits.map(visitRow));
     return;
   }
 
   const dateField = el.dateField.value;
   const { hits, total } = await searchPages(q, 300, { from, to, dateField, sortBy, newestFirst });
+  if (current !== searchRun) return;
   const end = sortEnd();
   el.searchInfo.replaceChildren(document.createTextNode(total
     ? `${n(total)} ${total === 1 ? "match" : "matches"}` +
@@ -432,24 +475,47 @@ async function doSearch() {
     toggle.addEventListener("click", () => toggleDetail(tr, toggle, r));
     count.appendChild(toggle);
 
-    const url = document.createElement("td");
-    url.className = "url";
-    const a = document.createElement("a");
-    a.href = r.url;
-    a.target = "_blank";
-    a.rel = "noreferrer";
-    a.textContent = r.url;
-    url.appendChild(a);
-    if (r.title) {
-      const t = document.createElement("span");
-      t.className = "title";
-      t.textContent = r.title;
-      url.appendChild(t);
-    }
-
-    tr.append(when, ago, count, url);
+    tr.append(when, ago, count, pageCell(r));
     return tr;
   }));
+}
+
+// Address and title, the same in both tables.
+function pageCell({ url, title }) {
+  const td = document.createElement("td");
+  td.className = "url";
+  const a = document.createElement("a");
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noreferrer";
+  a.textContent = url;
+  td.appendChild(a);
+  if (title) {
+    const t = document.createElement("span");
+    t.className = "title";
+    t.textContent = title;
+    td.appendChild(t);
+  }
+  return td;
+}
+
+const clockOf = t => {
+  const d = new Date(t);
+  const p = x => String(x).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+function visitRow(v) {
+  const tr = document.createElement("tr");
+  const when = document.createElement("td");
+  when.className = "when";
+  when.textContent = formatDate(v.t);
+  const clock = document.createElement("span");
+  clock.className = "rel";
+  clock.textContent = clockOf(v.t);
+  when.appendChild(clock);
+  tr.append(when, pageCell(v));
+  return tr;
 }
 
 // Writes one page and its visits into the index from what the browser still
@@ -560,12 +626,10 @@ async function toggleDetail(tr, toggle, row) {
   for (const t of times) {
     const chip = document.createElement("span");
     chip.className = "time";
-    const d = new Date(t);
-    const p = x => String(x).padStart(2, "0");
     chip.textContent = formatDate(t);
     const clock = document.createElement("span");
     clock.className = "clock";
-    clock.textContent = `  ${p(d.getHours())}:${p(d.getMinutes())}`;
+    clock.textContent = `  ${clockOf(t)}`;
     chip.appendChild(clock);
     box.appendChild(chip);
   }
