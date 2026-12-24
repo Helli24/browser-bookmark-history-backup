@@ -242,7 +242,7 @@
     <div class="row filters">
       <span class="modes" id="searchMode" role="group" aria-label="What to list">
         <button type="button" class="on" data-mode="pages" aria-pressed="true" title="One row per page">Pages</button>
-        <button type="button" data-mode="visits" aria-pressed="false" title="One row per visit, newest first">Visits</button>
+        <button type="button" data-mode="visits" aria-pressed="false" title="One row per visit">Visits</button>
       </span>
       <select id="dateField">
         <option value="first">First visit</option>
@@ -264,7 +264,7 @@
       <tbody id="hits"></tbody>
     </table>
     <table id="visitTable" hidden>
-      <thead><tr><th>Visited</th><th>Page</th></tr></thead>
+      <thead><tr><th><button type="button" class="sort active" id="visitSort">Visited <span></span></button></th><th>Page</th></tr></thead>
       <tbody id="visitHits"></tbody>
     </table></div>
   </section>
