@@ -233,7 +233,8 @@ which answers a different question: what did I find that week.
 two dates. "Was I there on the 17th?" falls through that: if you were there before
 and after as well, the 17th is neither the first visit nor the last. The switch in
 front of the date fields turns the list into one row per **visit** instead, newest
-first, with date and time — and the date fields then apply to the visit itself.
+first, with date and time — click the header to turn the order around — and the
+date fields then apply to the visit itself.
 The search term means the same in both, quotes included, and a date without a term
 lists everything opened that day. At most 300 rows are shown, next to the full
 count. Two things the browser's own history has and this does not: visits since

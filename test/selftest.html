@@ -288,6 +288,10 @@ check("visits: from alone", (await D.searchVisits("", 300, { from: day(11) })).t
 check("visits: until alone", (await D.searchVisits("", 300, { to: day(9) })).total, 1);
 const capped = await D.searchVisits("example", 2);
 check("visits: the limit keeps the newest", capped.hits.map(h => h.t).join(), [day(20), day(10) + 2].join());
+const oldest = await D.searchVisits("example", 2, { newestFirst: false });
+check("visits: turned around, the limit keeps the oldest",
+      oldest.hits.map(h => h.t).join(), [day(1), day(10)].join());
+check("visits: turned around, the total stays", oldest.total, 5);
 check("visits: the total ignores the limit", capped.total, 5);
 check("visits: no match", (await D.searchVisits("nowhere")).total, 0);
 await D.clearPages();

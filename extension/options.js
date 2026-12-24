@@ -30,7 +30,7 @@ const el = {
   search: $("search"), searchInfo: $("searchInfo"), table: $("table"), hits: $("hits"),
   dateFrom: $("dateFrom"), dateTo: $("dateTo"), btnClearDates: $("btnClearDates"),
   dateField: $("dateField"), searchMode: $("searchMode"),
-  visitTable: $("visitTable"), visitHits: $("visitHits"),
+  visitTable: $("visitTable"), visitHits: $("visitHits"), visitSort: $("visitSort"),
   btnImport: $("btnImport"), importMsg: $("importMsg"), statusLine: $("statusLine"),
   btnBackfill: $("btnBackfill"), backfillMsg: $("backfillMsg"),
   logBox: $("logBox"), logCount: $("logCount"), logRows: $("logRows"),
@@ -353,7 +353,7 @@ const sortEnd = () => sortBy === "count"
   ? (newestFirst ? "most visited" : "least visited")
   : (newestFirst ? "newest" : "oldest");
 
-for (const btn of document.querySelectorAll("th .sort")) {
+for (const btn of el.table.querySelectorAll("th .sort")) {
   btn.addEventListener("click", () => {
     const field = btn.dataset.field;
     if (field === sortBy) newestFirst = !newestFirst;
@@ -364,7 +364,7 @@ for (const btn of document.querySelectorAll("th .sort")) {
 }
 
 function markSort() {
-  for (const btn of document.querySelectorAll("th .sort")) {
+  for (const btn of el.table.querySelectorAll("th .sort")) {
     const on = btn.dataset.field === sortBy;
     btn.classList.toggle("active", on);
     btn.querySelector("span").textContent = on ? (newestFirst ? "↓" : "↑") : "";
@@ -374,6 +374,22 @@ function markSort() {
   }
 }
 markSort();
+
+// The visit list has one date per row, so there is only the direction to choose.
+let visitsNewestFirst = true;
+
+el.visitSort.addEventListener("click", () => {
+  visitsNewestFirst = !visitsNewestFirst;
+  markVisitSort();
+  doSearch();
+});
+
+function markVisitSort() {
+  el.visitSort.querySelector("span").textContent = visitsNewestFirst ? "↓" : "↑";
+  el.visitSort.title =
+    `Sorted ${visitsNewestFirst ? "newest" : "oldest"} first – click to turn around`;
+}
+markVisitSort();
 
 // The inputs hand over a plain YYYY-MM-DD, which both ends of the range have to
 // grow into a whole local day: "until the 14th" has to include the 14th.
@@ -419,11 +435,11 @@ async function doSearch() {
   }
 
   if (searchMode === "visits") {
-    const { hits, total } = await searchVisits(q, 300, { from, to });
+    const { hits, total } = await searchVisits(q, 300, { from, to, newestFirst: visitsNewestFirst });
     if (current !== searchRun) return;
     el.searchInfo.textContent = total
       ? `${n(total)} ${total === 1 ? "visit" : "visits"}` +
-        (total > hits.length ? `, showing the latest ${hits.length}` : "")
+        (total > hits.length ? `, showing the ${hits.length} ${visitsNewestFirst ? "newest" : "oldest"}` : "")
       : "No visits found. Anything since the last backup is not in here yet.";
     el.visitTable.hidden = hits.length === 0;
     el.visitHits.replaceChildren(...hits.map(visitRow));

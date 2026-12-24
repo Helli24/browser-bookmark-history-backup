@@ -350,12 +350,13 @@ function titlesFor(urls) {
   });
 }
 
-// One row per visit, newest first: { url, t, title }. The date range applies to the
+// One row per visit: { url, t, title }, newest first unless asked otherwise. The date range applies to the
 // visit itself, which is what searchPages cannot do - it only knows the first and
 // the last one, and everything in between falls through.
 //
 // Reads the keys only, like collectStats, and only those inside the range.
-export async function searchVisits(term, limit = 300, { from = null, to = null } = {}) {
+export async function searchVisits(term, limit = 300, opts = {}) {
+  const { from = null, to = null, newestFirst = true } = opts;
   const m = matcher(term);
   const range = timeRange(from, to);
   let keys = await run("visits", "readonly", (store, set) => {
@@ -376,7 +377,8 @@ export async function searchVisits(term, limit = 300, { from = null, to = null }
     keys = keys.filter(([url]) => hit.has(url));
   }
 
-  const shown = keys.slice(-limit).reverse();
+  // The keys arrive oldest first, so the limit cuts from whichever end is on top.
+  const shown = newestFirst ? keys.slice(-limit).reverse() : keys.slice(0, limit);
   const titles = await titlesFor([...new Set(shown.map(([url]) => url))]);
   return {
     hits: shown.map(([url, t]) => ({ url, t, title: titles.get(url) || "" })),
