@@ -89,6 +89,13 @@
     font: inherit; padding: 6px 8px; border-radius: 7px;
     border: 1px solid var(--border); background: var(--bg); color: var(--text);
   }
+  .modes { display: inline-flex; margin-right: 4px; }
+  .modes button { padding: 6px 12px; color: var(--muted); }
+  .modes button:first-child { border-radius: 7px 0 0 7px; }
+  .modes button:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
+  .modes button.on { border-color: var(--accent); color: var(--text); position: relative; }
+  #visitTable th:first-child { width: 1%; }
+  #visitTable td.when { padding-right: 24px; }
   td.when .rel { color: var(--muted); margin-left: 8px; }
   td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
   tr:last-child td { border-bottom: none; }
@@ -233,6 +240,10 @@
          click target, and clicking "from" focuses a date field without visibly
          doing anything. Only the controls themselves react. -->
     <div class="row filters">
+      <span class="modes" id="searchMode" role="group" aria-label="What to list">
+        <button type="button" class="on" data-mode="pages" aria-pressed="true" title="One row per page">Pages</button>
+        <button type="button" data-mode="visits" aria-pressed="false" title="One row per visit, newest first">Visits</button>
+      </span>
       <select id="dateField">
         <option value="first">First visit</option>
         <option value="last">Last visit</option>
@@ -251,6 +262,10 @@
         <th class="num"><button type="button" class="sort" data-field="count">Visits <span></span></button></th><th>Page</th>
       </tr></thead>
       <tbody id="hits"></tbody>
+    </table>
+    <table id="visitTable" hidden>
+      <thead><tr><th>Visited</th><th>Page</th></tr></thead>
+      <tbody id="visitHits"></tbody>
     </table></div>
   </section>
 

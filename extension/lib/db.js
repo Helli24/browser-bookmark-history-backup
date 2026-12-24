@@ -218,6 +218,21 @@ function topRows(limit, newestFirst, field) {
 // a site types it about half the time.
 const noSlash = s => (s.length > 1 && s.endsWith("/") ? s.slice(0, -1) : s);
 
+// What a search term means, shared by both searches so they cannot drift apart.
+// `url` takes a normalised key, `title` the title as stored.
+function matcher(term) {
+  const raw = String(term || "").trim();
+  const exact = raw.length > 2 && raw.startsWith('"') && raw.endsWith('"');
+  const q = searchKey(exact ? raw.slice(1, -1).trim() : raw);
+  const qExact = noSlash(q);
+  return {
+    all: !q,
+    exact,
+    url: k => (exact ? noSlash(k) === qExact : k.includes(q)),
+    title: t => !exact && (t || "").toLowerCase().includes(q)
+  };
+}
+
 // Substring search over the normalised URL (path included) and the title.
 // Full cursor scan - a few hundred thousand rows are milliseconds in IndexedDB,
 // and it beats maintaining a token index for an occasional lookup.
@@ -235,10 +250,7 @@ export function searchPages(term, limit = 300, opts = {}) {
     sortBy = "first", newestFirst = false
   } = opts;
 
-  const raw = String(term || "").trim();
-  const exact = raw.length > 2 && raw.startsWith('"') && raw.endsWith('"');
-  const q = searchKey(exact ? raw.slice(1, -1).trim() : raw);
-  const qExact = noSlash(q);
+  const m = matcher(term);
 
   return run("pages", "readonly", (store, set) => {
     const top = topRows(limit, newestFirst, sortBy);
@@ -253,11 +265,7 @@ export function searchPages(term, limit = 300, opts = {}) {
       const v = c.value;
       const d = v[dateField];
       const inRange = (from === null || d >= from) && (to === null || d <= to);
-      const k = v.k || searchKey(v.url);
-      const hit = exact
-        ? noSlash(k) === qExact
-        : !q || k.includes(q) || (v.title || "").toLowerCase().includes(q);
-      if (inRange && hit) {
+      if (inRange && (m.url(v.k || searchKey(v.url)) || m.title(v.title))) {
         total++;
         top.offer(v);
       }
@@ -282,6 +290,12 @@ export function allPages() {
 export const clearPages = () => run("pages", "readwrite", s => s.clear());
 
 /* ---------- Individual visits ---------- */
+
+// Either end may be open; null means everything.
+const timeRange = (from, to) =>
+  from !== null && to !== null ? IDBKeyRange.bound(from, to) :
+  from !== null ? IDBKeyRange.lowerBound(from) :
+  to !== null ? IDBKeyRange.upperBound(to) : null;
 
 // rows: [{ url, t }]. Returns the calendar years touched, so only those year
 // files have to be rewritten on export.
@@ -318,6 +332,58 @@ export function visitsForUrl(url) {
   });
 }
 
+// Titles live on the page rows, not on the visits. A handful is looked up one by
+// one; past that, reading the whole store in a single request is faster.
+function titlesFor(urls) {
+  return run("pages", "readonly", (store, set) => {
+    const titles = new Map();
+    set(titles);
+    if (urls.length > 1000) {
+      const all = store.getAll();
+      all.onsuccess = () => { for (const p of all.result) titles.set(p.url, p.title); };
+      return;
+    }
+    for (const url of urls) {
+      const get = store.get(url);
+      get.onsuccess = () => { if (get.result) titles.set(url, get.result.title); };
+    }
+  });
+}
+
+// One row per visit, newest first: { url, t, title }. The date range applies to the
+// visit itself, which is what searchPages cannot do - it only knows the first and
+// the last one, and everything in between falls through.
+//
+// Reads the keys only, like collectStats, and only those inside the range.
+export async function searchVisits(term, limit = 300, { from = null, to = null } = {}) {
+  const m = matcher(term);
+  const range = timeRange(from, to);
+  let keys = await run("visits", "readonly", (store, set) => {
+    const q = store.index("t").getAllKeys(range);
+    q.onsuccess = () => set(q.result);
+  });
+
+  if (!m.all) {
+    // Decided once per address, not once per visit.
+    const urls = new Set(keys.map(([url]) => url));
+    const hit = new Set();
+    for (const url of urls) if (m.url(searchKey(url))) hit.add(url);
+    if (!m.exact) {
+      const rest = [...urls].filter(url => !hit.has(url));
+      const titles = await titlesFor(rest);
+      for (const url of rest) if (m.title(titles.get(url))) hit.add(url);
+    }
+    keys = keys.filter(([url]) => hit.has(url));
+  }
+
+  const shown = keys.slice(-limit).reverse();
+  const titles = await titlesFor([...new Set(shown.map(([url]) => url))]);
+  return {
+    hits: shown.map(([url, t]) => ({ url, t, title: titles.get(url) || "" })),
+    total: keys.length
+  };
+}
+
 // Every visit in one calendar year, for the per-year export files.
 export function visitsInYear(year) {
   const from = new Date(year, 0, 1).getTime();
@@ -347,10 +413,7 @@ export const clearVisits = () => run("visits", "readwrite", s => s.clear());
 // week reads a week. Only "everything" touches every row.
 export async function collectStats({ from = null, to = null, size = 1 } = {}) {
   const anchor = dayNumber(to === null ? Date.now() : to);
-  const range =
-    from !== null && to !== null ? IDBKeyRange.bound(from, to) :
-    from !== null ? IDBKeyRange.lowerBound(from) :
-    to !== null ? IDBKeyRange.upperBound(to) : null;
+  const range = timeRange(from, to);
 
   const seen = new Map();     // bucket key -> Set of urls, for distinct pages
   const buckets = new Map();  // bucket key -> { visits, pages, fresh }

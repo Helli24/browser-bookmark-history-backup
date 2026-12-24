@@ -257,6 +257,42 @@ check("search: quoted does not match a page below",
       (await D.searchPages('"example.com/a"')).total, 1);
 await D.clearPages();
 
+// ---- search by visit ----
+// The case it exists for: a page seen before and after a day, and on it. Filtering
+// by first or last visit misses that day; filtering the visits must not.
+await D.clearVisits();
+await D.mergePages([
+  { url: "https://www.example.com/", host: "example.com", title: "Front", first: day(1), last: day(20), count: 3 },
+  { url: "https://example.com/a", host: "example.com", title: "Alpha", first: day(10), last: day(10), count: 1 },
+  { url: "https://other.test/b", host: "other.test", title: "About example", first: day(10) + 1, last: day(10) + 1, count: 1 }
+]);
+await D.mergeVisits([
+  { url: "https://www.example.com/", t: day(1) }, { url: "https://www.example.com/", t: day(10) + 2 },
+  { url: "https://www.example.com/", t: day(20) }, { url: "https://example.com/a", t: day(10) },
+  { url: "https://other.test/b", t: day(10) + 1 }
+]);
+const seenOn = { from: day(10), to: day(10) + 1000 };
+const visitTitles = r => r.hits.map(h => h.title).join(",");
+check("visits: first visit misses a day in between",
+      (await D.searchPages('"example.com"', 300, seenOn)).total, 0);
+check("visits: last visit misses it as well",
+      (await D.searchPages('"example.com"', 300, { ...seenOn, dateField: "last" })).total, 0);
+check("visits: the visit search finds it",
+      (await D.searchVisits('"example.com"', 300, seenOn)).hits.map(h => h.t).join(), String(day(10) + 2));
+check("visits: one row per visit, newest first",
+      (await D.searchVisits('"example.com"')).hits.map(h => h.t).join(), [day(20), day(10) + 2, day(1)].join());
+check("visits: matches address and title",
+      visitTitles(await D.searchVisits("example", 300, seenOn)), "Front,About example,Alpha");
+check("visits: a date alone lists everything on it", (await D.searchVisits("", 300, seenOn)).total, 3);
+check("visits: from alone", (await D.searchVisits("", 300, { from: day(11) })).total, 1);
+check("visits: until alone", (await D.searchVisits("", 300, { to: day(9) })).total, 1);
+const capped = await D.searchVisits("example", 2);
+check("visits: the limit keeps the newest", capped.hits.map(h => h.t).join(), [day(20), day(10) + 2].join());
+check("visits: the total ignores the limit", capped.total, 5);
+check("visits: no match", (await D.searchVisits("nowhere")).total, 0);
+await D.clearPages();
+await D.clearVisits();
+
 // ---- statistics ----
 check("hostOf drops www.", C.hostOf("https://www.facebook.com/x?a=1"), "facebook.com");
 check("hostOf keeps a subdomain", C.hostOf("https://test.facebook.com/"), "test.facebook.com");

@@ -42,6 +42,30 @@ for (const [name, days, size] of [["7 days", 7, 1], ["30 days", 30, 1], ["90 day
   log(`${name.padEnd(12)} ${String(Math.round(performance.now() - t)).padStart(5)} ms   ` +
       `${String(s.visits).padStart(7)} visits  ${s.hosts.length} hosts  ${s.buckets.size} buckets`);
 }
+
+// The visit search depends on the number of distinct pages as well, so this one
+// runs against 100,000 visits across 30,000 of them.
+await D.clearVisits();
+const pages = Array.from({ length: 30000 }, (_, i) => ({
+  url: `https://host${i % 200}.example.com/page/${i}`, host: `host${i % 200}.example.com`,
+  title: `Page number ${i}`, first: now - 400 * 864e5, last: now, count: 3
+}));
+for (let i = 0; i < pages.length; i += 10000) await D.mergePages(pages.slice(i, i + 10000));
+const wide = rows.map((r, i) => ({ url: pages[i % 30000].url, t: r.t }));
+for (let i = 0; i < wide.length; i += 10000) await D.mergeVisits(wide.slice(i, i + 10000));
+for (const [name, term, days] of [["one day", "", 1], ["one day, term", "number 12", 1],
+                                  ["all, no term", "", 0], ["all, address", "host12.", 0],
+                                  ["all, title", "number 12", 0], ["all, exact", '"host1.example.com/page/1"', 0]]) {
+  const t = performance.now();
+  const r = await D.searchVisits(term, 300, { from: days ? now - days * 864e5 : null });
+  log(`visit search: ${name.padEnd(14)} ${String(Math.round(performance.now() - t)).padStart(5)} ms   ${r.total} visits`);
+}
+{
+  const t = performance.now();
+  await D.searchPages("number 12");
+  log(`page search, for comparison   ${Math.round(performance.now() - t)} ms`);
+}
+await D.clearPages();
 await D.clearVisits();
 log("done");
 </script>
