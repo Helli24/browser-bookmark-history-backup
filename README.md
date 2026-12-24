@@ -389,6 +389,7 @@ it was supposed to read.
 | `options.*` | Settings, search, maintenance |
 | `popup.*` | Status, quick search, back up now |
 | `tools/build-release.py` | Builds the release archive from `extension/` |
+| `releases/<version>.md` | Release notes; merging one into `main` publishes that release |
 | `test/selftest.html` | Asserts the parts that break silently |
 | `test/bench.html` | Times the statistics and the visit search against 100,000 visits |
 | `test/preview.html` | Renders the options page outside an extension, for layout work |

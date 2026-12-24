@@ -1,0 +1,54 @@
+# Publishes a release when its notes reach main.
+#
+# The notes for version 2026.12.24.1 live in releases/2026.12.24.1.md. The first
+# line, "# ...", becomes the release title, the rest its text. The version has to
+# match extension/manifest.json. A version that is already released is left alone,
+# so correcting old notes here changes nothing on the releases page.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["releases/*.md"]
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the ZIP and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version extension/manifest.json)
+          if ! [[ $version =~ ^[0-9]{4}(\.[0-9]{1,2}){2,3}$ ]]; then
+            echo "::error::Unexpected version in the manifest: $version"; exit 1
+          fi
+          # Tags pad every component to two digits, see README, Versioning.
+          tag=v$(awk -F. '{ printf "%s", $1; for (i = 2; i <= NF; i++) printf ".%02d", $i }' <<< "$version")
+
+          # Asked as a list, so that a failed request is not mistaken for "not there".
+          released=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -qxF "$tag" <<< "$released"; then
+            echo "::notice::$tag is already released, nothing to do."; exit 0
+          fi
+
+          notes=releases/$version.md
+          if [[ ! -f $notes ]]; then
+            echo "::error::The manifest says $version, but there is no $notes"; exit 1
+          fi
+          title=$(head -n 1 "$notes" | tr -d '\r')
+          if [[ $title != "# "* ]]; then
+            echo "::error::$notes has to start with '# <release title>'"; exit 1
+          fi
+
+          python3 tools/build-release.py
+          tail -n +2 "$notes" | sed '/./,$!d' > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" "dist/bookmark-history-backup-$version.zip" \
+            --target "$GITHUB_SHA" --title "${title#\# }" --notes-file "$RUNNER_TEMP/notes.md"
